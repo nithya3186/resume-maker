@@ -8,9 +8,23 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.venv/
+venv/
+env/
+
+# Databases (SQLite files)
 *.db
+*.sqlite
+*.sqlite3
 
 # Node / Frontend
 node_modules/
 frontend/dist/
+*.tsbuildinfo
+
+# Logs & OS / Editor files
+*.log
+.DS_Store
+Thumbs.db
+
 

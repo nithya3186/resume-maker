@@ -78,6 +78,21 @@ export interface ResumeResponse {
   pdf_base64: string | null;
   page_count: number | null;
   compile_error: string | null;
+  resume_id?: number | null;
+  title?: string | null;
+}
+
+export interface ResumeSummary {
+  id: number;
+  title: string;
+  page_count: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResumeDetail extends ResumeSummary {
+  jd_text: string;
+  latex_code: string;
 }
 
 function getToken(): string | null {
@@ -103,8 +118,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    const detail = typeof err.detail === "string" ? err.detail : err.detail?.message || JSON.stringify(err.detail);
+    let detail: string;
+    if (typeof err.detail === "string") {
+      detail = err.detail;
+    } else if (err.detail && typeof err.detail === "object") {
+      const msg = err.detail.message || "";
+      const log = err.detail.log || "";
+      detail = [msg, log].filter(Boolean).join("\n") || JSON.stringify(err.detail);
+    } else {
+      detail = res.statusText;
+    }
     throw new Error(detail || "Request failed");
+  }
+  if (res.status === 204) {
+    return undefined as T;
   }
   return res.json();
 }
@@ -139,15 +166,25 @@ export const api = {
     });
   },
 
-  generateResume: (jd_text: string) =>
+  generateResume: (jd_text: string, title?: string) =>
     request<ResumeResponse>("/resume/generate", {
       method: "POST",
-      body: JSON.stringify({ jd_text }),
+      body: JSON.stringify({ jd_text, ...(title ? { title } : {}) }),
     }),
 
-  compileResume: (latex_code: string) =>
+  compileResume: (latex_code: string, resume_id?: number | null) =>
     request<ResumeResponse>("/resume/compile", {
       method: "POST",
-      body: JSON.stringify({ latex_code }),
+      body: JSON.stringify({ latex_code, ...(resume_id != null ? { resume_id } : {}) }),
+    }),
+
+  getResumeHistory: () => request<ResumeSummary[]>("/resume/history"),
+
+  getResumeHistoryItem: (resumeId: number) =>
+    request<ResumeDetail>(`/resume/history/${resumeId}`),
+
+  deleteResumeHistoryItem: (resumeId: number) =>
+    request<void>(`/resume/history/${resumeId}`, {
+      method: "DELETE",
     }),
 };

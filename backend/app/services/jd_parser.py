@@ -4,13 +4,19 @@ from pypdf import PdfReader
 from docx import Document
 
 
-ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx", ".txt", ".md"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 
 
 def parse_jd_file(filename: str, content: bytes) -> str:
-    """Extract plain text from .pdf, .doc/.docx, .txt, or .md files."""
+    """Extract plain text from .pdf, .docx, .txt, or .md files."""
     lower = (filename or "").lower()
     ext = "." + lower.rsplit(".", 1)[-1] if "." in lower else ""
+
+    if ext == ".doc":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Legacy .doc format is not supported. Please save/convert the file as .docx, .pdf, .txt, or .md.",
+        )
 
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
@@ -36,7 +42,7 @@ def parse_jd_file(filename: str, content: bytes) -> str:
                 detail=f"Failed to parse PDF file: {exc}",
             ) from exc
 
-    if ext in {".docx", ".doc"}:
+    if ext == ".docx":
         try:
             doc = Document(io.BytesIO(content))
             paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]

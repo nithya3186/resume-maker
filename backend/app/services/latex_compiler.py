@@ -1,6 +1,7 @@
 import io
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -64,10 +65,13 @@ def compile_latex_to_pdf(latex_code: str) -> tuple[bytes, int]:
                 exe_path,
                 "-interaction=nonstopmode",
                 "-halt-on-error",
-                "--enable-installer",
+            ]
+            if sys.platform == "win32" or "miktex" in exe_path.lower():
+                cmd.append("--enable-installer")
+            cmd.extend([
                 "-output-directory=.",
                 "resume.tex",
-            ]
+            ])
 
         try:
             result = subprocess.run(

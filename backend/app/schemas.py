@@ -1,5 +1,6 @@
+from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class RegisterRequest(BaseModel):
@@ -88,10 +89,12 @@ class MasterProfile(BaseModel):
 
 class GenerateResumeRequest(BaseModel):
     jd_text: str = Field(..., min_length=10)
+    title: Optional[str] = Field(default=None, max_length=200)
 
 
 class CompileResumeRequest(BaseModel):
     latex_code: str = Field(..., min_length=10)
+    resume_id: Optional[int] = None
 
 
 class ResumeResponse(BaseModel):
@@ -99,3 +102,20 @@ class ResumeResponse(BaseModel):
     pdf_base64: Optional[str] = None
     page_count: Optional[int] = None
     compile_error: Optional[str] = None
+    resume_id: Optional[int] = None
+    title: Optional[str] = None
+
+
+class ResumeSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    page_count: Optional[int] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ResumeDetail(ResumeSummary):
+    jd_text: str
+    latex_code: str
