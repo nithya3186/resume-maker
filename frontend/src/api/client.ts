@@ -1,0 +1,153 @@
+const API_BASE = "/api";
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+  has_profile: boolean;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface PersonalInfo {
+  full_name: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin_url: string;
+  github_url: string;
+  portfolio_url: string;
+}
+
+export interface EducationEntry {
+  degree: string;
+  institution: string;
+  location: string;
+  start_year: string;
+  end_year: string;
+  gpa: string;
+  coursework: string;
+}
+
+export interface ExperienceEntry {
+  job_title: string;
+  company: string;
+  location: string;
+  dates: string;
+  bullets: string[];
+}
+
+export interface ProjectEntry {
+  title: string;
+  tech_stack: string;
+  link: string;
+  dates: string;
+  bullets: string[];
+}
+
+export interface SkillsData {
+  languages: string;
+  frameworks: string;
+  tools: string;
+  databases: string;
+  other: string;
+}
+
+export interface CertificationEntry {
+  title: string;
+  issuer: string;
+  date: string;
+  description: string;
+}
+
+export interface MasterProfile {
+  personal: PersonalInfo;
+  education: EducationEntry[];
+  experience: ExperienceEntry[];
+  projects: ProjectEntry[];
+  skills: SkillsData;
+  certifications: CertificationEntry[];
+}
+
+export interface ResumeResponse {
+  latex_code: string;
+  pdf_base64: string | null;
+  page_count: number | null;
+  compile_error: string | null;
+}
+
+function getToken(): string | null {
+  return localStorage.getItem("token");
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(options.headers || {});
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (res.status === 401 && path !== "/auth/login" && path !== "/auth/register") {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    window.location.href = "/login";
+    throw new Error("Session expired. Please log in again.");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    const detail = typeof err.detail === "string" ? err.detail : err.detail?.message || JSON.stringify(err.detail);
+    throw new Error(detail || "Request failed");
+  }
+  return res.json();
+}
+
+export const api = {
+  register: (name: string, email: string, password: string) =>
+    request<AuthResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ name, email, password }),
+    }),
+
+  login: (email: string, password: string) =>
+    request<AuthResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  getProfile: () => request<MasterProfile>("/profile"),
+
+  saveProfile: (profile: MasterProfile) =>
+    request<MasterProfile>("/profile", {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    }),
+
+  parseJdFile: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<{ filename: string; jd_text: string }>("/jd/parse", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  generateResume: (jd_text: string) =>
+    request<ResumeResponse>("/resume/generate", {
+      method: "POST",
+      body: JSON.stringify({ jd_text }),
+    }),
+
+  compileResume: (latex_code: string) =>
+    request<ResumeResponse>("/resume/compile", {
+      method: "POST",
+      body: JSON.stringify({ latex_code }),
+    }),
+};
