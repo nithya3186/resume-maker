@@ -1,37 +1,41 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import Editor, { Monaco } from "@monaco-editor/react";
 import { useDropzone } from "react-dropzone";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Download,
   FileCode2,
-  History,
+  FileText,
+  FolderTree,
   Loader2,
+  LogOut,
   Play,
   Sparkles,
-  Trash2,
   Upload,
-  AlertTriangle,
+  User as UserIcon,
 } from "lucide-react";
-import { api, ResumeSummary } from "../api/client";
-import { Navbar } from "../components/Navbar";
+import { api } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 
 const DEFAULT_LATEX = `\\documentclass[10pt,letterpaper]{article}
 \\usepackage[margin=0.5in]{geometry}
 \\begin{document}
 \\begin{center}
-  {\\LARGE \\textbf{Your Tailored Resume}} \\\\
+  {\\LARGE \\textbf{YOUR NAME}} \\\\
   \\vspace{4pt}
-  Open the JD Input panel above, upload or paste a Job Description, and click \\textbf{Generate Resume}.
+  Open \\textbf{JD Input} above, upload or paste a Job Description, and click \\textbf{Generate Resume}.
 \\end{center}
 \\end{document}`;
 
 export function BuilderPage() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [jdOpen, setJdOpen] = useState(true);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [history, setHistory] = useState<ResumeSummary[]>([]);
-  const [activeResumeId, setActiveResumeId] = useState<number | null>(null);
   const [jdText, setJdText] = useState("");
   const [latexCode, setLatexCode] = useState(DEFAULT_LATEX);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -41,18 +45,11 @@ export function BuilderPage() {
   const [error, setError] = useState("");
   const [splitPercent, setSplitPercent] = useState(50);
 
-  const loadHistory = useCallback(async () => {
-    try {
-      const items = await api.getResumeHistory();
-      setHistory(items);
-    } catch {
-      // Non-fatal; history panel will stay empty if fetch fails
-    }
-  }, []);
-
-  useEffect(() => {
-    loadHistory();
-  }, [loadHistory]);
+  // Extract \section{...} titles for the Overleaf-style File Outline
+  const outlineSections = useMemo(() => {
+    const matches = [...latexCode.matchAll(/\\section\*?\{([^}]+)\}/g)];
+    return matches.map((m) => m[1]);
+  }, [latexCode]);
 
   const updatePdfFromBase64 = useCallback((b64: string | null) => {
     setPdfUrl((prev) => {
@@ -88,6 +85,7 @@ export function BuilderPage() {
     accept: {
       "application/pdf": [".pdf"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+      "application/msword": [".doc"],
       "text/plain": [".txt"],
       "text/markdown": [".md"],
     },
@@ -104,9 +102,7 @@ export function BuilderPage() {
       const res = await api.generateResume(jdText);
       setLatexCode(res.latex_code);
       setPageCount(res.page_count);
-      setActiveResumeId(res.resume_id ?? null);
       updatePdfFromBase64(res.pdf_base64);
-      loadHistory();
       if (res.compile_error) {
         setError(res.compile_error);
       } else {
@@ -119,50 +115,31 @@ export function BuilderPage() {
     }
   };
 
-  const handleRecompile = async () => {
+  const handleRecompile = useCallback(async () => {
     setCompiling(true);
     setError("");
     try {
-      const res = await api.compileResume(latexCode, activeResumeId);
+      const res = await api.compileResume(latexCode);
       setPageCount(res.page_count);
       updatePdfFromBase64(res.pdf_base64);
-      if (activeResumeId !== null) {
-        loadHistory();
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "LaTeX compilation failed");
     } finally {
       setCompiling(false);
     }
-  };
+  }, [latexCode, updatePdfFromBase64]);
 
-  const handleSelectHistory = async (resumeId: number) => {
-    setError("");
-    try {
-      const detail = await api.getResumeHistoryItem(resumeId);
-      setActiveResumeId(detail.id);
-      setJdText(detail.jd_text);
-      setLatexCode(detail.latex_code);
-      setPageCount(detail.page_count);
-      setHistoryOpen(false);
-      setJdOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load saved resume");
-    }
-  };
-
-  const handleDeleteHistory = async (resumeId: number) => {
-    setError("");
-    try {
-      await api.deleteResumeHistoryItem(resumeId);
-      setHistory((prev) => prev.filter((item) => item.id !== resumeId));
-      if (activeResumeId === resumeId) {
-        setActiveResumeId(null);
+  // Ctrl+S / Cmd+S to Recompile just like Overleaf
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleRecompile();
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete saved resume");
-    }
-  };
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleRecompile]);
 
   const handleDownloadPdf = () => {
     if (!pdfUrl) return;
@@ -177,7 +154,7 @@ export function BuilderPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "tailored_resume.tex";
+    a.download = "resume.tex";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -191,7 +168,7 @@ export function BuilderPage() {
         root: [
           [/%.*$/, "comment"],
           [/\\(documentclass|usepackage|begin|end|section|subsection|newcommand|renewcommand)\b/, "keyword"],
-          [/\\(textbf|textit|emph|href|url|item|hfill|vspace|hspace)\b/, "type.identifier"],
+          [/\\(textbf|textit|emph|href|url|item|hfill|vspace|hspace|pagestyle|linespread)\b/, "type.identifier"],
           [/\\[a-zA-Z@]+/, "tag"],
           [/\\[^a-zA-Z]/, "string.escape"],
           [/\$[^$]*\$/, "string"],
@@ -201,136 +178,119 @@ export function BuilderPage() {
         ],
       },
     });
-    monaco.editor.defineTheme("latex-dark", {
-      base: "vs-dark",
+    monaco.editor.defineTheme("overleaf-light", {
+      base: "vs",
       inherit: true,
       rules: [
-        { token: "comment", foreground: "6A9955", fontStyle: "italic" },
-        { token: "keyword", foreground: "C586C0", fontStyle: "bold" },
-        { token: "type.identifier", foreground: "4EC9B0" },
-        { token: "tag", foreground: "569CD6" },
-        { token: "string", foreground: "CE9178" },
-        { token: "string.escape", foreground: "D7BA7D" },
-        { token: "delimiter.curly", foreground: "FFD700" },
-        { token: "delimiter.square", foreground: "DA70D6" },
-        { token: "number", foreground: "B5CEA8" },
+        { token: "comment", foreground: "2E7D32", fontStyle: "italic" },
+        { token: "keyword", foreground: "1D4ED8", fontStyle: "bold" },
+        { token: "type.identifier", foreground: "0F766E" },
+        { token: "tag", foreground: "2563EB" },
+        { token: "string", foreground: "B45309" },
+        { token: "string.escape", foreground: "9333EA" },
+        { token: "delimiter.curly", foreground: "475569" },
+        { token: "delimiter.square", foreground: "7C3AED" },
+        { token: "number", foreground: "059669" },
       ],
       colors: {
-        "editor.background": "#0f172a",
+        "editor.background": "#FFFFFF",
+        "editorLineNumber.foreground": "#94A3B8",
+        "editorLineNumber.activeForeground": "#1E293B",
       },
     });
   };
 
   return (
-    <div className="h-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
-      <Navbar />
+    <div className="h-screen flex flex-col bg-[#1b2330] text-slate-100 overflow-hidden select-none">
+      {/* Overleaf Top Menu Bar */}
+      <header className="h-11 bg-[#1b2330] border-b border-[#2c3647] px-3 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-4">
+          <Link to="/builder" className="flex items-center gap-2 font-semibold text-white text-sm">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#138a07] text-white">
+              <FileText className="h-3.5 w-3.5" />
+            </span>
+            <span>ResumeTex</span>
+          </Link>
 
-      {/* Overleaf-style Toolbar */}
-      <div className="h-12 border-b border-slate-800 bg-slate-900 px-4 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              setJdOpen(!jdOpen);
-              if (!jdOpen) setHistoryOpen(false);
-            }}
-            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-            JD Input
-            {jdOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-
-          <button
-            onClick={() => {
-              const next = !historyOpen;
-              setHistoryOpen(next);
-              if (next) {
-                setJdOpen(false);
-                loadHistory();
-              }
-            }}
-            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
-          >
-            <History className="h-3.5 w-3.5 text-emerald-400" />
-            History{history.length > 0 ? ` (${history.length})` : ""}
-            {historyOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-
-          {pageCount !== null && (
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                pageCount === 1
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+          <div className="flex items-center gap-1 text-xs text-slate-300">
+            <button
+              onClick={() => setJdOpen(!jdOpen)}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 cursor-pointer transition ${
+                jdOpen ? "bg-[#2c3647] text-white" : "hover:bg-[#2c3647]"
               }`}
             >
-              {pageCount} {pageCount === 1 ? "Page" : "Pages"}
-            </span>
-          )}
+              <Sparkles className="h-3.5 w-3.5 text-[#38b82c]" />
+              JD Input
+              {jdOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+            <button
+              onClick={handleDownloadTex}
+              className="px-2.5 py-1 rounded hover:bg-[#2c3647] flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+              Download .tex
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleRecompile}
-            disabled={compiling}
-            className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            {compiling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-            {compiling ? "Compiling..." : "Recompile"}
-          </button>
+        <div className="text-xs font-medium text-slate-300 hidden sm:block">
+          Tailored Resume &mdash; <span className="text-slate-400">Single-Page LaTeX</span>
+        </div>
 
-          <button
-            onClick={handleDownloadPdf}
-            disabled={!pdfUrl}
-            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
+        <div className="flex items-center gap-2 text-xs">
+          <Link
+            to="/profile"
+            className="px-2.5 py-1 rounded hover:bg-[#2c3647] text-slate-300 hover:text-white flex items-center gap-1.5"
           >
-            <Download className="h-3.5 w-3.5" />
-            Download PDF
-          </button>
-
+            <UserIcon className="h-3.5 w-3.5" />
+            Master Profile
+          </Link>
           <button
-            onClick={handleDownloadTex}
-            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
+            onClick={() => {
+              logout();
+              navigate("/");
+            }}
+            className="px-2.5 py-1 rounded hover:bg-[#2c3647] text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
           >
-            <FileCode2 className="h-3.5 w-3.5" />
-            Download .tex
+            <LogOut className="h-3.5 w-3.5" />
+            Logout
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Collapsible JD Input Drawer */}
       {jdOpen && (
-        <div className="border-b border-slate-800 bg-slate-900/80 p-4 shrink-0">
-          <div className="max-w-6xl mx-auto grid md:grid-cols-3 gap-4 items-stretch">
+        <div className="border-b border-[#2c3647] bg-[#1e2636] p-3 shrink-0">
+          <div className="max-w-6xl mx-auto grid md:grid-cols-3 gap-3 items-stretch">
             <div
               {...getRootProps()}
-              className={`border-2 border-dashed rounded-lg p-4 flex flex-col items-center justify-center text-center cursor-pointer transition ${
+              className={`border-2 border-dashed rounded-lg p-3 flex flex-col items-center justify-center text-center cursor-pointer transition ${
                 isDragActive
-                  ? "border-emerald-400 bg-emerald-500/10"
-                  : "border-slate-700 hover:border-slate-500 bg-slate-950/60"
+                  ? "border-[#38b82c] bg-[#138a07]/15"
+                  : "border-slate-600 hover:border-slate-400 bg-[#141a24]"
               }`}
             >
               <input {...getInputProps()} />
-              <Upload className="h-6 w-6 text-emerald-400 mb-2" />
+              <Upload className="h-5 w-5 text-[#38b82c] mb-1.5" />
               <p className="text-xs font-medium text-slate-200">
-                {isDragActive ? "Drop JD file here..." : "Drag & drop JD file (.pdf, .docx, .txt, .md)"}
+                {isDragActive ? "Drop JD file here..." : "Drag & drop JD (.pdf, .docx, .txt, .md)"}
               </p>
-              <p className="text-[11px] text-slate-400 mt-1">or click to browse</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">or click to browse</p>
             </div>
 
             <div className="md:col-span-2 flex flex-col gap-2">
               <textarea
-                rows={4}
+                rows={3}
                 value={jdText}
                 onChange={(e) => setJdText(e.target.value)}
                 placeholder="Or paste the Job Description text here..."
-                className="w-full flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-full flex-1 px-3 py-2 rounded-md bg-[#141a24] border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-[#38b82c] select-text"
               />
               <div className="flex justify-end">
                 <button
                   onClick={handleGenerate}
                   disabled={generating}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-1.5 rounded bg-[#138a07] hover:bg-[#17a309] disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
                 >
                   {generating ? (
                     <>
@@ -350,109 +310,159 @@ export function BuilderPage() {
         </div>
       )}
 
-      {/* Collapsible Resume History Drawer */}
-      {historyOpen && (
-        <div className="border-b border-slate-800 bg-slate-900/80 p-4 shrink-0 max-h-60 overflow-auto">
-          <div className="max-w-6xl mx-auto">
-            {history.length === 0 ? (
-              <p className="text-xs text-slate-400">No saved resumes yet. Generate one from a JD to save it here.</p>
-            ) : (
-              <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2">
-                {history.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`p-3 rounded-lg border flex items-start justify-between gap-2 transition ${
-                      activeResumeId === item.id
-                        ? "border-emerald-500/60 bg-emerald-500/10"
-                        : "border-slate-700 bg-slate-950/60 hover:border-slate-500"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectHistory(item.id)}
-                      className="text-left flex-1 min-w-0 cursor-pointer"
-                    >
-                      <p className="text-xs font-medium text-slate-100 truncate">{item.title}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {item.page_count ? `${item.page_count}p · ` : ""}
-                        {new Date(item.updated_at).toLocaleDateString()}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteHistory(item.id)}
-                      title="Delete saved resume"
-                      className="text-slate-500 hover:text-red-400 cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+      {/* Main Overleaf Workspace */}
+      <div className="flex-1 flex min-h-0">
+        {/* Far-Left Narrow Icon Rail */}
+        <aside className="w-11 bg-[#131922] border-r border-[#2c3647] flex flex-col items-center py-2 gap-2 shrink-0">
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title="Toggle File Tree"
+            className={`p-2 rounded cursor-pointer transition ${
+              sidebarOpen ? "bg-[#138a07] text-white" : "text-slate-400 hover:text-white hover:bg-[#2c3647]"
+            }`}
+          >
+            <FolderTree className="h-4 w-4" />
+          </button>
+        </aside>
+
+        {/* Left Sidebar: File Tree + File Outline */}
+        {sidebarOpen && (
+          <aside className="w-52 bg-[#1a222d] border-r border-[#2c3647] flex flex-col shrink-0">
+            <div className="px-3 py-2 text-xs font-semibold text-slate-300 border-b border-[#2c3647]">
+              File tree
+            </div>
+            <div className="p-1.5">
+              <div className="px-2.5 py-1.5 rounded bg-[#138a07] text-white text-xs font-medium flex items-center gap-2">
+                <FileText className="h-3.5 w-3.5 shrink-0" />
+                resume.tex
+              </div>
+            </div>
+
+            <div className="mt-4 px-3 py-2 text-xs font-semibold text-slate-300 border-y border-[#2c3647]">
+              File outline
+            </div>
+            <div className="p-2 flex-1 overflow-auto text-xs space-y-1">
+              {outlineSections.length > 0 ? (
+                outlineSections.map((sec, i) => (
+                  <div key={i} className="px-2 py-1 rounded text-slate-300 hover:bg-[#2c3647] truncate">
+                    {sec}
                   </div>
-                ))}
+                ))
+              ) : (
+                <p className="text-slate-500 text-[11px] px-1">
+                  Sections will appear here once generated.
+                </p>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Center + Right Split-Screen */}
+        <div className="flex-1 flex min-w-0">
+          {/* Center Pane: Light Overleaf LaTeX Editor */}
+          <div style={{ width: `${splitPercent}%` }} className="h-full flex flex-col bg-white min-w-0">
+            {/* Editor Tab Bar */}
+            <div className="h-9 bg-[#252e3d] border-b border-[#2c3647] px-3 flex items-center justify-between shrink-0">
+              <div className="px-3 py-1 bg-[#1a222d] text-white text-xs font-medium rounded-t border-t-2 border-[#38b82c] flex items-center gap-1.5">
+                <FileCode2 className="h-3.5 w-3.5 text-[#38b82c]" />
+                resume.tex
+              </div>
+              <span className="text-[11px] text-slate-400">Press Ctrl+S to Recompile</span>
+            </div>
+
+            <div className="flex-1 min-h-0">
+              <Editor
+                height="100%"
+                defaultLanguage="latex"
+                theme="overleaf-light"
+                beforeMount={handleEditorWillMount}
+                value={latexCode}
+                onChange={(val) => setLatexCode(val ?? "")}
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 13,
+                  wordWrap: "on",
+                  lineNumbers: "on",
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Resizable Divider */}
+          <div
+            onMouseDown={(e) => {
+              const startX = e.clientX;
+              const startPct = splitPercent;
+              const containerWidth = e.currentTarget.parentElement?.clientWidth || window.innerWidth;
+              const onMove = (ev: MouseEvent) => {
+                const delta = ((ev.clientX - startX) / containerWidth) * 100;
+                setSplitPercent(Math.min(75, Math.max(25, startPct + delta)));
+              };
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove);
+                window.removeEventListener("mouseup", onUp);
+              };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            }}
+            className="w-1.5 bg-[#2c3647] hover:bg-[#38b82c] cursor-col-resize transition shrink-0"
+            title="Drag to resize"
+          />
+
+          {/* Right Pane: Overleaf PDF Preview */}
+          <div style={{ width: `${100 - splitPercent}%` }} className="h-full flex flex-col bg-[#525659] min-w-0">
+            {/* PDF Toolbar */}
+            <div className="h-9 bg-[#252e3d] border-b border-[#2c3647] px-3 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleRecompile}
+                  disabled={compiling}
+                  className="px-3 py-1 rounded bg-[#138a07] hover:bg-[#17a309] disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  {compiling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                  {compiling ? "Compiling..." : "Recompile"}
+                </button>
+
+                <button
+                  onClick={handleDownloadPdf}
+                  disabled={!pdfUrl}
+                  title="Download PDF"
+                  className="p-1.5 rounded bg-[#2c3647] hover:bg-slate-600 disabled:opacity-40 text-slate-200 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {pageCount !== null && (
+                <div className="text-xs text-slate-300 bg-[#1a222d] px-2.5 py-0.5 rounded border border-[#2c3647]">
+                  {pageCount} / 1
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <div className="bg-red-950/95 border-b border-red-800 px-3 py-2 text-xs text-red-200 flex items-start gap-2 shrink-0 max-h-28 overflow-auto select-text">
+                <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                <pre className="whitespace-pre-wrap font-mono">{error}</pre>
               </div>
             )}
-          </div>
-        </div>
-      )}
 
-      {error && (
-        <div className="bg-red-950/80 border-b border-red-800 px-4 py-2 text-xs text-red-200 flex items-start gap-2 shrink-0 max-h-28 overflow-auto">
-          <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-          <pre className="whitespace-pre-wrap font-mono">{error}</pre>
-        </div>
-      )}
-
-      {/* Overleaf Split-Screen Workspace */}
-      <div className="flex-1 flex min-h-0">
-        {/* Left Pane: Monaco LaTeX Editor */}
-        <div style={{ width: `${splitPercent}%` }} className="h-full border-r border-slate-800">
-          <Editor
-            height="100%"
-            defaultLanguage="latex"
-            theme="latex-dark"
-            beforeMount={handleEditorWillMount}
-            value={latexCode}
-            onChange={(val) => setLatexCode(val ?? "")}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 13,
-              wordWrap: "on",
-              lineNumbers: "on",
-              scrollBeyondLastLine: false,
-            }}
-          />
-        </div>
-
-        {/* Resizable Divider */}
-        <div
-          onMouseDown={(e) => {
-            const startX = e.clientX;
-            const startPct = splitPercent;
-            const onMove = (ev: MouseEvent) => {
-              const delta = ((ev.clientX - startX) / window.innerWidth) * 100;
-              setSplitPercent(Math.min(75, Math.max(25, startPct + delta)));
-            };
-            const onUp = () => {
-              window.removeEventListener("mousemove", onMove);
-              window.removeEventListener("mouseup", onUp);
-            };
-            window.addEventListener("mousemove", onMove);
-            window.addEventListener("mouseup", onUp);
-          }}
-          className="w-1.5 bg-slate-800 hover:bg-emerald-500 cursor-col-resize transition shrink-0"
-          title="Drag to resize"
-        />
-
-        {/* Right Pane: Live PDF Preview */}
-        <div style={{ width: `${100 - splitPercent}%` }} className="h-full bg-slate-900 flex items-center justify-center">
-          {pdfUrl ? (
-            <iframe src={pdfUrl} title="Resume PDF Preview" className="w-full h-full border-0 bg-white" />
-          ) : (
-            <div className="text-center text-slate-400 px-6">
-              <FileCode2 className="h-10 w-10 mx-auto mb-3 text-slate-600" />
-              <p className="text-sm font-medium text-slate-300">No PDF compiled yet</p>
-              <p className="text-xs mt-1">Generate a resume from a JD or click Recompile to preview.</p>
+            <div className="flex-1 min-h-0 flex items-center justify-center">
+              {pdfUrl ? (
+                <iframe src={pdfUrl} title="Resume PDF Preview" className="w-full h-full border-0 bg-white" />
+              ) : (
+                <div className="text-center text-slate-200 px-6">
+                  <FileCode2 className="h-10 w-10 mx-auto mb-3 text-slate-300" />
+                  <p className="text-sm font-medium">No PDF compiled yet</p>
+                  <p className="text-xs text-slate-300 mt-1">
+                    Generate a resume from JD Input or click Recompile.
+                  </p>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       </div>
     </div>
