@@ -6,13 +6,15 @@ import {
   ChevronUp,
   Download,
   FileCode2,
+  History,
   Loader2,
   Play,
   Sparkles,
+  Trash2,
   Upload,
   AlertTriangle,
 } from "lucide-react";
-import { api } from "../api/client";
+import { api, ResumeSummary } from "../api/client";
 import { Navbar } from "../components/Navbar";
 
 const DEFAULT_LATEX = `\\documentclass[10pt,letterpaper]{article}
@@ -27,6 +29,9 @@ const DEFAULT_LATEX = `\\documentclass[10pt,letterpaper]{article}
 
 export function BuilderPage() {
   const [jdOpen, setJdOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<ResumeSummary[]>([]);
+  const [activeResumeId, setActiveResumeId] = useState<number | null>(null);
   const [jdText, setJdText] = useState("");
   const [latexCode, setLatexCode] = useState(DEFAULT_LATEX);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -35,6 +40,19 @@ export function BuilderPage() {
   const [compiling, setCompiling] = useState(false);
   const [error, setError] = useState("");
   const [splitPercent, setSplitPercent] = useState(50);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const items = await api.getResumeHistory();
+      setHistory(items);
+    } catch {
+      // Non-fatal; history panel will stay empty if fetch fails
+    }
+  }, []);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
 
   const updatePdfFromBase64 = useCallback((b64: string | null) => {
     setPdfUrl((prev) => {
@@ -47,46 +65,7 @@ export function BuilderPage() {
   }, []);
 
   useEffect(() => {
-    const handleEditorWillMount = (monaco: Monaco) => {
-    if (!monaco.languages.getLanguages().some((lang) => lang.id === "latex")) {
-      monaco.languages.register({ id: "latex" });
-    }
-    monaco.languages.setMonarchTokensProvider("latex", {
-      tokenizer: {
-        root: [
-          [/%.*$/, "comment"],
-          [/\\(documentclass|usepackage|begin|end|section|subsection|newcommand|renewcommand)\b/, "keyword"],
-          [/\\(textbf|textit|emph|href|url|item|hfill|vspace|hspace)\b/, "type.identifier"],
-          [/\\[a-zA-Z@]+/, "tag"],
-          [/\\[^a-zA-Z]/, "string.escape"],
-          [/\$[^$]*\$/, "string"],
-          [/[{}]/, "delimiter.curly"],
-          [/[\[\]]/, "delimiter.square"],
-          [/\d+(\.\d+)?(in|pt|em|cm|mm)?/, "number"],
-        ],
-      },
-    });
-    monaco.editor.defineTheme("latex-dark", {
-      base: "vs-dark",
-      inherit: true,
-      rules: [
-        { token: "comment", foreground: "6A9955", fontStyle: "italic" },
-        { token: "keyword", foreground: "C586C0", fontStyle: "bold" },
-        { token: "type.identifier", foreground: "4EC9B0" },
-        { token: "tag", foreground: "569CD6" },
-        { token: "string", foreground: "CE9178" },
-        { token: "string.escape", foreground: "D7BA7D" },
-        { token: "delimiter.curly", foreground: "FFD700" },
-        { token: "delimiter.square", foreground: "DA70D6" },
-        { token: "number", foreground: "B5CEA8" },
-      ],
-      colors: {
-        "editor.background": "#0f172a",
-      },
-    });
-  };
-
-  return () => {
+    return () => {
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     };
   }, [pdfUrl]);
@@ -109,7 +88,6 @@ export function BuilderPage() {
     accept: {
       "application/pdf": [".pdf"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
-      "application/msword": [".doc"],
       "text/plain": [".txt"],
       "text/markdown": [".md"],
     },
@@ -126,7 +104,9 @@ export function BuilderPage() {
       const res = await api.generateResume(jdText);
       setLatexCode(res.latex_code);
       setPageCount(res.page_count);
+      setActiveResumeId(res.resume_id ?? null);
       updatePdfFromBase64(res.pdf_base64);
+      loadHistory();
       if (res.compile_error) {
         setError(res.compile_error);
       } else {
@@ -143,13 +123,44 @@ export function BuilderPage() {
     setCompiling(true);
     setError("");
     try {
-      const res = await api.compileResume(latexCode);
+      const res = await api.compileResume(latexCode, activeResumeId);
       setPageCount(res.page_count);
       updatePdfFromBase64(res.pdf_base64);
+      if (activeResumeId !== null) {
+        loadHistory();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "LaTeX compilation failed");
     } finally {
       setCompiling(false);
+    }
+  };
+
+  const handleSelectHistory = async (resumeId: number) => {
+    setError("");
+    try {
+      const detail = await api.getResumeHistoryItem(resumeId);
+      setActiveResumeId(detail.id);
+      setJdText(detail.jd_text);
+      setLatexCode(detail.latex_code);
+      setPageCount(detail.page_count);
+      setHistoryOpen(false);
+      setJdOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load saved resume");
+    }
+  };
+
+  const handleDeleteHistory = async (resumeId: number) => {
+    setError("");
+    try {
+      await api.deleteResumeHistoryItem(resumeId);
+      setHistory((prev) => prev.filter((item) => item.id !== resumeId));
+      if (activeResumeId === resumeId) {
+        setActiveResumeId(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete saved resume");
     }
   };
 
@@ -172,7 +183,7 @@ export function BuilderPage() {
   };
 
   const handleEditorWillMount = (monaco: Monaco) => {
-    if (!monaco.languages.getLanguages().some((lang) => lang.id === "latex")) {
+    if (!monaco.languages.getLanguages().some((lang: { id: string }) => lang.id === "latex")) {
       monaco.languages.register({ id: "latex" });
     }
     monaco.languages.setMonarchTokensProvider("latex", {
@@ -218,12 +229,31 @@ export function BuilderPage() {
       <div className="h-12 border-b border-slate-800 bg-slate-900 px-4 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setJdOpen(!jdOpen)}
+            onClick={() => {
+              setJdOpen(!jdOpen);
+              if (!jdOpen) setHistoryOpen(false);
+            }}
             className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
             JD Input
             {jdOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
+            onClick={() => {
+              const next = !historyOpen;
+              setHistoryOpen(next);
+              if (next) {
+                setJdOpen(false);
+                loadHistory();
+              }
+            }}
+            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer"
+          >
+            <History className="h-3.5 w-3.5 text-emerald-400" />
+            History{history.length > 0 ? ` (${history.length})` : ""}
+            {historyOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </button>
 
           {pageCount !== null && (
@@ -316,6 +346,50 @@ export function BuilderPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Resume History Drawer */}
+      {historyOpen && (
+        <div className="border-b border-slate-800 bg-slate-900/80 p-4 shrink-0 max-h-60 overflow-auto">
+          <div className="max-w-6xl mx-auto">
+            {history.length === 0 ? (
+              <p className="text-xs text-slate-400">No saved resumes yet. Generate one from a JD to save it here.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2">
+                {history.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-lg border flex items-start justify-between gap-2 transition ${
+                      activeResumeId === item.id
+                        ? "border-emerald-500/60 bg-emerald-500/10"
+                        : "border-slate-700 bg-slate-950/60 hover:border-slate-500"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectHistory(item.id)}
+                      className="text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      <p className="text-xs font-medium text-slate-100 truncate">{item.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {item.page_count ? `${item.page_count}p · ` : ""}
+                        {new Date(item.updated_at).toLocaleDateString()}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHistory(item.id)}
+                      title="Delete saved resume"
+                      className="text-slate-500 hover:text-red-400 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
