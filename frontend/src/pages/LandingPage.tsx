@@ -1,8 +1,11 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, FileCode2, ShieldCheck, Sparkles } from "lucide-react";
 import { Navbar } from "../components/Navbar";
+import { useAuth } from "../context/AuthContext";
 
 export function LandingPage() {
+  const { user } = useAuth();
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
       <Navbar />
@@ -23,19 +26,39 @@ export function LandingPage() {
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-4 mb-16">
-          <Link
-            to="/register"
-            className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition"
-          >
-            Get Started
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-          <Link
-            to="/login"
-            className="px-6 py-3 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 font-semibold transition"
-          >
-            Login
-          </Link>
+          {user ? (
+            <>
+              <Link
+                to="/builder"
+                className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition"
+              >
+                Open Builder
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to="/profile"
+                className="px-6 py-3 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 font-semibold transition"
+              >
+                Edit Master Profile
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/register"
+                className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition"
+              >
+                Get Started
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to="/login"
+                className="px-6 py-3 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 font-semibold transition"
+              >
+                Login
+              </Link>
+            </>
+          )}
         </div>
 
         <div className="grid sm:grid-cols-3 gap-6 text-left w-full">

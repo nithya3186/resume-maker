@@ -46,6 +46,12 @@ export function Navbar() {
               <UserIcon className="h-4 w-4" />
               Master Profile
             </Link>
+            <span
+              className="hidden sm:inline text-xs text-slate-400 border-l border-slate-700 pl-3 max-w-[160px] truncate"
+              title={user.email}
+            >
+              {user.name}
+            </span>
             <button
               onClick={handleLogout}
               className="px-3 py-1.5 rounded-md text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"

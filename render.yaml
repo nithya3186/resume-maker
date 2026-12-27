@@ -1,0 +1,54 @@
+services:
+  # FastAPI backend + tectonic LaTeX compiler (Render Free Tier: 512 MB RAM)
+  - type: web
+    name: resume-maker-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LATEX_ENGINE
+        value: tectonic
+      - key: MAX_CONCURRENT_COMPILES
+        value: "1"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
+      # Set these in the Render dashboard:
+      # Use Neon / Supabase free Postgres (never expires) or Render Postgres.
+      # postgres:// and postgresql:// are auto-normalized to postgresql+psycopg://.
+      - key: DATABASE_URL
+        sync: false
+      - key: API_KEY
+        sync: false
+      # Set to your deployed frontend URL, e.g. https://resume-maker-web.onrender.com
+      - key: CORS_ORIGINS
+        sync: false
+
+  # React + Vite static frontend (Render Free Tier: CDN-backed, zero cold starts)
+  - type: web
+    name: resume-maker-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Set to https://<your-backend>.onrender.com/api
+      - key: VITE_API_BASE_URL
+        sync: false
