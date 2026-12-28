@@ -95,6 +95,19 @@ class CertificationEntry(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class AchievementEntry(BaseModel):
+    title: str = Field(default="", max_length=200)
+    date: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=1000)
+
+
+class TrainingEntry(BaseModel):
+    title: str = Field(default="", max_length=200)
+    organization: str = Field(default="", max_length=200)
+    date: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=1000)
+
+
 class MasterProfile(BaseModel):
     personal: PersonalInfo = Field(default_factory=PersonalInfo)
     education: list[EducationEntry] = Field(default_factory=list, max_length=20)
@@ -102,6 +115,8 @@ class MasterProfile(BaseModel):
     projects: list[ProjectEntry] = Field(default_factory=list, max_length=30)
     skills: SkillsData = Field(default_factory=SkillsData)
     certifications: list[CertificationEntry] = Field(default_factory=list, max_length=30)
+    achievements: list[AchievementEntry] = Field(default_factory=list, max_length=30)
+    training_programs: list[TrainingEntry] = Field(default_factory=list, max_length=30)
 
 
 class GenerateResumeRequest(BaseModel):

@@ -192,3 +192,51 @@ def fix_latex_compile_error(latex_code: str, error_log: str, engine: str = "LaTe
         f"{latex_code}"
     )
     return _call_llm(prompt, temperature=0.1, system_prompt=FIX_SYSTEM_PROMPT) or latex_code
+
+
+PROFILE_EXTRACTION_PROMPT = r"""You are a precise resume parser.
+Extract the candidate's information from RESUME_TEXT into a valid JSON object matching this exact schema:
+{
+  "personal": {
+    "full_name": "", "email": "", "phone": "", "location": "",
+    "linkedin_url": "", "github_url": "", "portfolio_url": ""
+  },
+  "education": [
+    { "degree": "", "institution": "", "location": "", "start_year": "", "end_year": "", "gpa": "", "coursework": "" }
+  ],
+  "experience": [
+    { "job_title": "", "company": "", "location": "", "dates": "", "bullets": [""] }
+  ],
+  "projects": [
+    { "title": "", "tech_stack": "", "link": "", "dates": "", "bullets": [""] }
+  ],
+  "skills": {
+    "languages": "", "frameworks": "", "tools": "", "databases": "", "other": ""
+  },
+  "certifications": [
+    { "title": "", "issuer": "", "date": "", "description": "" }
+  ],
+  "achievements": [
+    { "title": "", "date": "", "description": "" }
+  ],
+  "training_programs": [
+    { "title": "", "organization": "", "date": "", "description": "" }
+  ]
+}
+RULES:
+1. Output ONLY raw valid JSON (no markdown fences, no commentary).
+2. Use empty strings "" or [] for missing fields. NEVER invent facts not in RESUME_TEXT.
+"""
+
+
+def extract_profile_from_resume_text(resume_text: str) -> MasterProfile:
+    """Parse raw resume text into a structured MasterProfile using the configured LLM."""
+    raw = _call_llm(
+        f"RESUME_TEXT:\n{resume_text}",
+        temperature=0.1,
+        system_prompt=PROFILE_EXTRACTION_PROMPT,
+    )
+    cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
+    data = json.loads(cleaned)
+    return MasterProfile.model_validate(data)

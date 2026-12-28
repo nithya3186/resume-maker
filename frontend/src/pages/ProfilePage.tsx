@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Save, Trash2, CheckCircle2, ArrowRight } from "lucide-react";
+import { Plus, Save, Trash2, CheckCircle2, ArrowRight, Upload, Loader2 } from "lucide-react";
 import { api, MasterProfile } from "../api/client";
 import { Navbar } from "../components/Navbar";
 
@@ -25,6 +25,8 @@ const emptyProfile: MasterProfile = {
     other: "",
   },
   certifications: [],
+  achievements: [],
+  training_programs: [],
 };
 
 const INPUT_CLASS =
@@ -49,6 +51,7 @@ export function ProfilePage() {
   const [savedSnapshot, setSavedSnapshot] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const navigate = useNavigate();
@@ -60,11 +63,15 @@ export function ProfilePage() {
     experience: number[];
     projects: number[];
     certifications: number[];
+    achievements: number[];
+    training_programs: number[];
   }>({
     education: [],
     experience: [],
     projects: [],
     certifications: [],
+    achievements: [],
+    training_programs: [],
   });
 
   const makeKey = () => nextKeyRef.current++;
@@ -78,6 +85,8 @@ export function ProfilePage() {
           experience: data.experience.map(() => makeKey()),
           projects: data.projects.map(() => makeKey()),
           certifications: data.certifications.map(() => makeKey()),
+          achievements: (data.achievements || []).map(() => makeKey()),
+          training_programs: (data.training_programs || []).map(() => makeKey()),
         };
         setProfile(data);
         setSavedSnapshot(JSON.stringify(data));
@@ -192,6 +201,32 @@ export function ProfilePage() {
     await saveProfile(false);
   };
 
+  const handleImportResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    setError("");
+    setToast("");
+    try {
+      const imported = await api.importProfileFromResume(file);
+      keysRef.current = {
+        education: imported.education.map(() => makeKey()),
+        experience: imported.experience.map(() => makeKey()),
+        projects: imported.projects.map(() => makeKey()),
+        certifications: imported.certifications.map(() => makeKey()),
+        achievements: (imported.achievements || []).map(() => makeKey()),
+        training_programs: (imported.training_programs || []).map(() => makeKey()),
+      };
+      setProfile(imported);
+      setToast("Resume imported! Review the auto-filled fields below and click Save Master Profile.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to import resume");
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const statusBanner = (
     <>
       {toast && (
@@ -250,6 +285,26 @@ export function ProfilePage() {
         </div>
 
         {(toast || error) && <div className="mb-6 space-y-3">{statusBanner}</div>}
+
+        <div className="mb-6 p-4 rounded-xl bg-slate-900/80 border border-dashed border-emerald-500/40 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-semibold text-white">Auto-fill from Existing Resume</h2>
+            <p className="text-xs text-slate-400">
+              Upload your current resume (.pdf, .docx, .txt) to pre-fill all fields automatically.
+            </p>
+          </div>
+          <label className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition">
+            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {importing ? "Importing..." : "Import Resume"}
+            <input
+              type="file"
+              accept=".pdf,.docx,.txt,.md"
+              onChange={handleImportResume}
+              disabled={importing}
+              className="hidden"
+            />
+          </label>
+        </div>
 
         <form ref={formRef} onSubmit={handleSave} className="space-y-8" noValidate>
           {/* Personal & Contact */}
@@ -787,7 +842,7 @@ export function ProfilePage() {
           {/* Certifications */}
           <section className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">Certifications & Achievements</h2>
+              <h2 className="text-lg font-semibold text-white">Certifications</h2>
               <button
                 type="button"
                 onClick={() => {
@@ -885,6 +940,191 @@ export function ProfilePage() {
                         const next = [...profile.certifications];
                         next[idx] = { ...cert, description: e.target.value };
                         setProfile({ ...profile, certifications: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          {/* Achievements */}
+          <section className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">Achievements</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  keysRef.current.achievements.push(makeKey());
+                  setProfile({
+                    ...profile,
+                    achievements: [...(profile.achievements || []), { title: "", date: "", description: "" }],
+                  });
+                }}
+                className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-400 flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Achievement
+              </button>
+            </div>
+            {(profile.achievements || []).map((ach, idx) => (
+              <div key={keysRef.current.achievements[idx] ?? idx} className="p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-medium text-slate-400">Achievement #{idx + 1}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      keysRef.current.achievements.splice(idx, 1);
+                      setProfile({
+                        ...profile,
+                        achievements: (profile.achievements || []).filter((_, i) => i !== idx),
+                      });
+                    }}
+                    className="text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className={LABEL_CLASS}>Title</label>
+                    <input
+                      placeholder="1st Place Winner, Hackathon"
+                      maxLength={200}
+                      value={ach.title}
+                      onChange={(e) => {
+                        const next = [...(profile.achievements || [])];
+                        next[idx] = { ...ach, title: e.target.value };
+                        setProfile({ ...profile, achievements: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Date</label>
+                    <input
+                      placeholder="2025"
+                      maxLength={100}
+                      value={ach.date}
+                      onChange={(e) => {
+                        const next = [...(profile.achievements || [])];
+                        next[idx] = { ...ach, date: e.target.value };
+                        setProfile({ ...profile, achievements: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Description</label>
+                    <input
+                      placeholder="Selected among top 100+ teams"
+                      maxLength={1000}
+                      value={ach.description}
+                      onChange={(e) => {
+                        const next = [...(profile.achievements || [])];
+                        next[idx] = { ...ach, description: e.target.value };
+                        setProfile({ ...profile, achievements: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          {/* Training & Programs */}
+          <section className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">Training & Programs</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  keysRef.current.training_programs.push(makeKey());
+                  setProfile({
+                    ...profile,
+                    training_programs: [
+                      ...(profile.training_programs || []),
+                      { title: "", organization: "", date: "", description: "" },
+                    ],
+                  });
+                }}
+                className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-400 flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Training
+              </button>
+            </div>
+            {(profile.training_programs || []).map((tr, idx) => (
+              <div key={keysRef.current.training_programs[idx] ?? idx} className="p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-medium text-slate-400">Training #{idx + 1}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      keysRef.current.training_programs.splice(idx, 1);
+                      setProfile({
+                        ...profile,
+                        training_programs: (profile.training_programs || []).filter((_, i) => i !== idx),
+                      });
+                    }}
+                    className="text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={LABEL_CLASS}>Program Title</label>
+                    <input
+                      placeholder="Full-Stack Web Development Bootcamp"
+                      maxLength={200}
+                      value={tr.title}
+                      onChange={(e) => {
+                        const next = [...(profile.training_programs || [])];
+                        next[idx] = { ...tr, title: e.target.value };
+                        setProfile({ ...profile, training_programs: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Organization</label>
+                    <input
+                      placeholder="Google / Coursera / University"
+                      maxLength={200}
+                      value={tr.organization}
+                      onChange={(e) => {
+                        const next = [...(profile.training_programs || [])];
+                        next[idx] = { ...tr, organization: e.target.value };
+                        setProfile({ ...profile, training_programs: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Date</label>
+                    <input
+                      placeholder="Summer 2025"
+                      maxLength={100}
+                      value={tr.date}
+                      onChange={(e) => {
+                        const next = [...(profile.training_programs || [])];
+                        next[idx] = { ...tr, date: e.target.value };
+                        setProfile({ ...profile, training_programs: next });
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Details</label>
+                    <input
+                      placeholder="Key topics or outcomes"
+                      maxLength={1000}
+                      value={tr.description}
+                      onChange={(e) => {
+                        const next = [...(profile.training_programs || [])];
+                        next[idx] = { ...tr, description: e.target.value };
+                        setProfile({ ...profile, training_programs: next });
                       }}
                       className={INPUT_CLASS}
                     />

@@ -64,6 +64,19 @@ export interface CertificationEntry {
   description: string;
 }
 
+export interface AchievementEntry {
+  title: string;
+  date: string;
+  description: string;
+}
+
+export interface TrainingEntry {
+  title: string;
+  organization: string;
+  date: string;
+  description: string;
+}
+
 export interface MasterProfile {
   personal: PersonalInfo;
   education: EducationEntry[];
@@ -71,6 +84,8 @@ export interface MasterProfile {
   projects: ProjectEntry[];
   skills: SkillsData;
   certifications: CertificationEntry[];
+  achievements: AchievementEntry[];
+  training_programs: TrainingEntry[];
 }
 
 export interface ResumeResponse {
@@ -157,6 +172,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(profile),
     }),
+
+  importProfileFromResume: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<MasterProfile>("/profile/import", {
+      method: "POST",
+      body: formData,
+    });
+  },
 
   parseJdFile: (file: File) => {
     const formData = new FormData();
